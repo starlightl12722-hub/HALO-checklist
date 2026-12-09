@@ -3,8 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>HALO checklist</title>
-  <link rel="icon" type="image/png" href="favicon.png" />
+  <title>2인 목표 트래커 — Shared Goal Workspace</title>
   <!-- Fonts: Pretendard, Noto Sans KR, Nanum Myeongjo, Inter, JetBrains Mono -->
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -953,6 +952,20 @@
       if (!state.firebaseUrl) return 'no_url';
       const base = state.firebaseUrl.replace(/\/+$/, '');
       try {
+        // Check lightweight timestamp (~13 bytes) before downloading full payload
+        if (!forcePull) {
+          const modRes = await fetch(`${base}/duo_workspace/lastModified.json`);
+          if (!modRes.ok) return 'error';
+          const remoteMod = await modRes.json();
+          if (remoteMod === null) return 'empty';
+          const localMod = state.lastModified || 0;
+          if (typeof remoteMod === 'number' && localMod > 0 && remoteMod <= localMod) {
+            return 'up_to_date';
+          }
+          if (isEditingText()) {
+            return 'deferred';
+          }
+        }
         const res = await fetch(`${base}/duo_workspace.json`);
         if (!res.ok) return 'error';
         const remote = await res.json();
@@ -989,12 +1002,22 @@
       if (state.firebaseUrl) {
         badge.classList.remove('hidden');
         badge.classList.add('inline-flex');
-        firebasePollTimer = setInterval(() => pullFromFirebase(false), 8000);
+        firebasePollTimer = setInterval(() => {
+          if (!document.hidden) {
+            pullFromFirebase(false, false);
+          }
+        }, 10000);
       } else {
         badge.classList.add('hidden');
         badge.classList.remove('inline-flex');
       }
     }
+
+    document.addEventListener('visibilitychange', () => {
+      if (!document.hidden && state.firebaseUrl) {
+        pullFromFirebase(false, false);
+      }
+    });
 
     /* ==========================================================================
        Theme & Typography Application
